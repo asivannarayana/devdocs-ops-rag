@@ -2,7 +2,6 @@
 from fastapi import FastAPI, HTTPException
 from google import genai
 from pydantic import BaseModel, Field
-
 from app.chunking import chunk_text
 from app.config import settings
 from app.db import check_db_health, upsert_chunks
@@ -75,11 +74,16 @@ def _generate_answer(query: str, chunks: list[Any]) -> str:
 
 @app.get("/health")
 def health() -> dict[str, str]:
-    db_ok = check_db_health()
-    if not db_ok:
-        raise HTTPException(status_code=503, detail="Database unreachable")
-    return {"status": "ok", "database": "connected"}
-
+    import psycopg
+    from app.config import settings
+    try:
+        with psycopg.connect(settings.database_url, connect_timeout=10) as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT 1")
+        return {"status": "ok", "database": "connected"}
+    except Exception as exc:
+        print(f"HEALTHCHECK DB ERROR: {exc}", flush=True)
+        raise HTTPException(status_code=503, detail=f"Database unreachable: {exc}")
 
 @app.post("/ingest", response_model=IngestResponse)
 def ingest(payload: IngestRequest) -> IngestResponse:
